@@ -34,6 +34,43 @@ class WeatherTest(unittest.TestCase):
                 self.assertEqual(self.client.post('/predict', json=invalid).status_code, 400)
         model.assert_not_called()
 
+    @patch('app.get_model')
+    def test_local_form_renders_without_loading_or_calling_the_model(self, model):
+        response = self.client.get('/')
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b'Local rain predictor', response.data)
+        for name in MEASUREMENTS:
+            self.assertIn(f'name="{name}"'.encode(), response.data)
+        model.assert_not_called()
+
+    @patch('app.get_model')
+    def test_local_form_reports_prediction_and_preserves_input(self, model):
+        model.return_value.predict.return_value = [0]
+        response = self.client.post('/', data=MEASUREMENTS)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b'Model prediction: No rain', response.data)
+        self.assertIn(b'value="27.5"', response.data)
+        model.return_value.predict.assert_called_once()
+
+    @patch('app.get_model')
+    def test_local_form_escapes_invalid_input_and_skips_model(self, model):
+        response = self.client.post('/', data={**MEASUREMENTS, 'humidity': '<invalid>'})
+        self.assertEqual(response.status_code, 400)
+        self.assertIn(b'humidity must be a finite number', response.data)
+        self.assertIn(b'value="&lt;invalid&gt;"', response.data)
+        model.assert_not_called()
+
+    @patch('app.get_model', side_effect=RuntimeError('test-only diagnostic'))
+    def test_model_unavailable_is_consistent_and_redacts_detail(self, model):
+        with self.assertLogs(app.logger, level='ERROR'):
+            form = self.client.post('/', data=MEASUREMENTS)
+            api = self.client.post('/predict', json=MEASUREMENTS)
+        self.assertEqual(form.status_code, 503)
+        self.assertEqual(api.status_code, 503)
+        self.assertIn(b'The local predictor is unavailable.', form.data)
+        self.assertEqual(api.json, {'error': 'Prediction unavailable'})
+        self.assertNotIn(b'test-only diagnostic', form.data + api.data)
+
 
 if __name__ == '__main__':
     unittest.main()

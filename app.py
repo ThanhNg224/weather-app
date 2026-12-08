@@ -2,7 +2,7 @@ from functools import lru_cache
 from math import isfinite
 from pathlib import Path
 
-from flask import Flask, jsonify, request
+from flask import Flask, jsonify, render_template, request
 from flask_cors import CORS
 import joblib
 import pandas as pd
@@ -74,11 +74,20 @@ def preprocess_input(*, pressure, max_temp, min_temp, wind, humidity):
 
     return df.values
 
+MEASUREMENTS = (
+    ('pressure', 'Atmospheric pressure', 'hPa', '1013.2'),
+    ('max_temp', 'Maximum temperature', '°C', '28'),
+    ('min_temp', 'Minimum temperature', '°C', '20'),
+    ('wind', 'Wind speed', 'm/s', '4'),
+    ('humidity', 'Relative humidity', '%', '65'),
+)
+
+
 def parse_input(data):
     if not isinstance(data, dict):
         raise ValueError('Expected a JSON weather object')
     fields = {}
-    for name in ('pressure', 'max_temp', 'min_temp', 'wind', 'humidity'):
+    for name, _, _, _ in MEASUREMENTS:
         value = data.get(name)
         try:
             if not isinstance(value, (int, float)) or isinstance(value, bool) or not isfinite(value):
@@ -104,13 +113,49 @@ def predict():
         return jsonify({'error': str(exc)}), 400
 
     try:
-        features = preprocess_input(**fields)
-        prediction = get_model().predict(features)[0]
+        return jsonify({'prediction': classify_rain(fields)})
     except Exception:
         app.logger.exception('Rain prediction failed')
         return jsonify({'error': 'Prediction unavailable'}), 503
 
-    return jsonify({'prediction': 'Yes' if prediction == 1 else 'No'})
+
+def classify_rain(fields):
+    features = preprocess_input(**fields)
+    prediction = get_model().predict(features)[0]
+    return 'Yes' if prediction == 1 else 'No'
+
+
+@app.route('/', methods=['GET', 'POST'])
+def predictor_page():
+    values = request.form if request.method == 'POST' else {}
+    error = prediction = None
+    status = 200
+
+    if request.method == 'POST':
+        numeric_values = {}
+        for name, _, _, _ in MEASUREMENTS:
+            try:
+                numeric_values[name] = float(values.get(name, ''))
+            except (ValueError, OverflowError):
+                numeric_values[name] = None
+        try:
+            fields = parse_input(numeric_values)
+        except ValueError as exc:
+            error, status = str(exc), 400
+        else:
+            try:
+                prediction = classify_rain(fields)
+            except Exception:
+                app.logger.exception('Local rain prediction failed')
+                error, status = 'The local predictor is unavailable.', 503
+
+    return render_template(
+        'predictor.html',
+        measurements=MEASUREMENTS,
+        values=values,
+        prediction=prediction,
+        error=error,
+    ), status
 
 
 if __name__ == '__main__':

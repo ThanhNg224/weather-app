@@ -22,7 +22,7 @@ python -m unittest -v
 python app.py
 ```
 
-The development server listens on `http://127.0.0.1:5000`. The browser frontend is separate; Flask does not serve the landing page.
+Open `http://127.0.0.1:5000` for a local prediction form. It accepts measurements you enter and does not contact the forecast provider. The legacy forecast page remains a separate static frontend.
 
 ### Prediction API
 
@@ -40,7 +40,7 @@ Valid input returns `{"prediction":"Yes"}` or `{"prediction":"No"}`. Invalid mea
 ## Project map and limits
 
 - [`index.html`](index.html) and [`script.js`](script.js): browser interface and forecast integration.
-- [`app.py`](app.py): Flask endpoint, input validation, and model feature mapping.
+- [`app.py`](app.py) and the [local form](templates/predictor.html): validation, model feature mapping, and credential-free local prediction.
 - [`requirements.txt`](requirements.txt): Python lock, including scikit-learn 1.2.2 and NumPy 1.x for the bundled model.
 - [`test_app.py`](test_app.py): offline tests for feature mapping, request validation, and API responses using a fake predictor.
 

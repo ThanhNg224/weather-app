@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Local rain predictor</title>
+<style>
+  :root { color-scheme: light dark; font: 1rem/1.5 system-ui, sans-serif; }
+  body { margin: 0; padding: clamp(1rem, 5vw, 3rem); }
+  main { max-width: 35rem; margin: auto; }
+  form { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 1rem; }
+  label { display: grid; gap: .2rem; }
+  label span { font-weight: 600; }
+  input, button { box-sizing: border-box; font: inherit; padding: .5rem; }
+  input:focus-visible, button:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+  button { grid-column: 1 / -1; width: fit-content; }
+  .notice { border: 1px solid currentColor; border-radius: .35rem; padding: .85rem; }
+</style>
+<main>
+  <h1>Local rain predictor</h1>
+  <p>Enter your own weather measurements. This page runs the bundled model locally and makes no forecast-provider requests.</p>
+  {% if error -%}
+    <p class="notice" role="alert">{{ error }}</p>
+  {% elif prediction is not none -%}
+    <p class="notice" role="status">Model prediction: {{ "Rain" if prediction == "Yes" else "No rain" }}</p>
+  {%- endif %}
+  <form method="post">
+    {% for name, label, unit, example in measurements %}
+      <label for="{{ name }}">
+        <span>{{ label }} ({{ unit }})</span>
+        <input id="{{ name }}" name="{{ name }}" type="number" step="any" inputmode="decimal"
+          placeholder="{{ example }}" value="{{ values.get(name, '') }}" required>
+      </label>
+    {% endfor %}
+    <button type="submit">Predict rain</button>
+  </form>
+  <p>This is an educational model, not a weather safety advisory.</p>
+</main>
+</html>

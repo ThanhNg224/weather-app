@@ -1,3 +1,7 @@
+from functools import lru_cache
+from math import isfinite
+from pathlib import Path
+
 from flask import Flask, jsonify, request
 from flask_cors import CORS
 import joblib
@@ -7,10 +11,13 @@ import numpy as np
 app = Flask(__name__)
 CORS(app)
 
-svm_model = joblib.load('svm_model.joblib')
+@lru_cache(maxsize=1)
+def get_model():
+    # The bundled model is a repository artifact; never load uploaded model files.
+    return joblib.load(Path(__file__).with_name('svm_model.joblib'))
 
-def preprocess_input(pressure, max_temp, min_temp, wind, humidity):
-    
+def preprocess_input(*, pressure, max_temp, min_temp, wind, humidity):
+
     feature_columns = ['MinTemp', 'MaxTemp', 'Rainfall', 'Evaporation', 'Sunshine',
                        'WindGustSpeed', 'WindSpeed9am', 'WindSpeed3pm', 'Humidity9am',
                        'Humidity3pm', 'Pressure9am', 'Pressure3pm', 'Cloud9am', 'Cloud3pm',
@@ -59,30 +66,52 @@ def preprocess_input(pressure, max_temp, min_temp, wind, humidity):
     df.loc[0, 'MaxTemp'] = max_temp
     df.loc[0, 'MinTemp'] = min_temp
     df.loc[0, 'Humidity9am'] = humidity
-    df.loc[0, 'Humidity3pm'] =  humidity
+    df.loc[0, 'Humidity3pm'] = humidity
+    # Browser input is m/s; the training feature schema uses km/h.
+    df.loc[0, 'WindSpeed9am'] = wind * 3.6
+    df.loc[0, 'WindSpeed3pm'] = wind * 3.6
 
 
     return df.values
 
-@app.route('/predict', methods=['POST'])
+def parse_input(data):
+    if not isinstance(data, dict):
+        raise ValueError('Expected a JSON weather object')
+    fields = {}
+    for name in ('pressure', 'max_temp', 'min_temp', 'wind', 'humidity'):
+        value = data.get(name)
+        try:
+            if not isinstance(value, (int, float)) or isinstance(value, bool) or not isfinite(value):
+                raise ValueError
+        except (ValueError, OverflowError):
+            raise ValueError(f'{name} must be a finite number') from None
+        fields[name] = value
+    if (
+        fields['pressure'] <= 0
+        or fields['wind'] < 0
+        or not 0 <= fields['humidity'] <= 100
+        or fields['min_temp'] > fields['max_temp']
+    ):
+        raise ValueError('Weather measurements are outside the expected ranges')
+    return fields
+
+
+@app.post('/predict')
 def predict():
     try:
-        data = request.get_json()  
-        min_temp = data['min_temp']
-        humidity = data['humidity']
-        wind = data['wind']  
-        max_temp = data['max_temp']
-        pressure = data['pressure']  
-        
-        
-        features = preprocess_input(max_temp, min_temp, wind, humidity, pressure)
-        prediction = svm_model.predict(features)[0]  
+        fields = parse_input(request.get_json(silent=True))
+    except ValueError as exc:
+        return jsonify({'error': str(exc)}), 400
 
-        
-        result = "Yes" if prediction == 1 else "No"
-        return jsonify({'prediction': result})
-    except Exception as e:
-        return jsonify({'error': str(e)})
+    try:
+        features = preprocess_input(**fields)
+        prediction = get_model().predict(features)[0]
+    except Exception:
+        app.logger.exception('Rain prediction failed')
+        return jsonify({'error': 'Prediction unavailable'}), 503
+
+    return jsonify({'prediction': 'Yes' if prediction == 1 else 'No'})
+
 
 if __name__ == '__main__':
-    app.run(debug=True)
+    app.run()
